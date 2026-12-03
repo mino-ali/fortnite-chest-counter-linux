@@ -398,9 +398,14 @@ pub fn scan_once<F: Fn(&HashMap<String, CacheEntry>, usize, Option<String>)>(
             match entries.get(&name) {
                 None => true,
                 Some(e) => {
-                    if e.is_live && (e.size != *size || e.last_write_utc != *mtime) {
-                        let elapsed = (Utc::now() - e.parsed_at_utc).num_seconds();
-                        return elapsed >= settings.live_reparse_seconds as i64;
+                    if e.is_live || !e.complete || e.error.is_some() {
+                        if e.size != *size || e.last_write_utc != *mtime {
+                            if e.is_live {
+                                let elapsed = (Utc::now() - e.parsed_at_utc).num_seconds();
+                                return elapsed >= settings.live_reparse_seconds as i64;
+                            }
+                            return true;
+                        }
                     }
                     false
                 }
@@ -418,6 +423,29 @@ pub fn scan_once<F: Fn(&HashMap<String, CacheEntry>, usize, Option<String>)>(
 
     for (path, size, mtime) in todo {
         let fname = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+        if size < 1024 {
+            // Replay file was just created (0 bytes / header not flushed yet) -> treat as live match
+            let entry = CacheEntry {
+                file_name: fname.clone(),
+                size,
+                last_write_utc: mtime,
+                parsed_at_utc: Utc::now(),
+                parser_version: PARSER_VERSION,
+                replay_guid: None,
+                match_start_utc: Some(mtime),
+                length_ms: 0,
+                is_live: true,
+                complete: false,
+                error: None,
+                chests: 0,
+                chests_by_type: HashMap::new(),
+            };
+            entries.insert(fname.to_lowercase(), entry);
+            changed = true;
+            remaining = remaining.saturating_sub(1);
+            on_progress(entries, remaining, None);
+            continue;
+        }
         let out = Command::new(&bin)
             .arg("--read-replay")
             .arg(&path)

@@ -137,13 +137,21 @@ impl OverlayUi {
         text_box.pack_start(&status_label, false, false, 0);
         card.pack_start(&text_box, false, false, 0);
 
+        window.set_can_focus(false);
         window.add(&card);
-        window.connect_realize(|w| {
+        fn make_click_through(w: &gtk::Window) {
             if let Some(gdk_win) = w.window() {
+                gdk_win.set_pass_through(true);
                 let empty = cairo::Region::create();
                 gdk_win.input_shape_combine_region(&empty, 0, 0);
             }
+        }
+        window.connect_realize(|w| make_click_through(w));
+        window.connect_map_event(|w, _| {
+            make_click_through(w);
+            glib::Propagation::Proceed
         });
+        window.connect_size_allocate(|w, _| make_click_through(w));
 
         let ui = Self {
             window,
@@ -176,6 +184,11 @@ impl OverlayUi {
             self.window.hide();
         } else {
             self.window.show_all();
+            if let Some(gdk_win) = self.window.window() {
+                gdk_win.set_pass_through(true);
+                let empty = cairo::Region::create();
+                gdk_win.input_shape_combine_region(&empty, 0, 0);
+            }
         }
     }
 
